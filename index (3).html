@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>دفتر المطبعة</title>
+<meta name="claude:search" content="تطبيق لطباعة الكتب: يحسب تكلفة وسعر الكتاب وعدد الورق، ويسجل طلبات الزباين ويتابع حالتها.">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef2f5;--card:#fff;--ink:#14263a;--mute:#5b6b7c;--line:#c9d4de;--acc:#0b6e99;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#101a24;--card:#192633;--ink:#e8eef4;--mute:#9fb0c0;--line:#324557;--acc:#5cc0e8;--on:#08202c}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#101a24;--card:#192633;--ink:#e8eef4;--mute:#9fb0c0;--line:#324557;--acc:#5cc0e8;--on:#08202c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Cairo,Tahoma,sans-serif}
+main{max-width:34rem;margin:auto;padding:1rem}
+h1{font-size:1.5rem;margin:0 0 .5rem}h2{font-size:1.1rem;margin:1.5rem 0 .5rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+label{font-size:.85rem;color:var(--mute);min-width:0}
+input,select,button{font:inherit;width:100%;padding:.45rem .6rem;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+button{cursor:pointer}
+.main{background:var(--acc);color:var(--on);border:0;font-weight:700;margin-top:.6rem}
+.result{border-block:3px double var(--acc);margin-top:1rem;padding:.6rem 0}
+.result b{font-size:2rem;color:var(--acc);display:block}
+.order{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:.6rem;margin-bottom:.5rem}
+.row{display:flex;gap:.5rem;margin-top:.4rem;align-items:center}
+</style>
+</head>
+<body>
+<main>
+<h1>دفتر المطبعة</h1>
+<div class="grid">
+<label>اسم الزبون<input id="name"></label>
+<label>اسم الكتاب<input id="book"></label>
+<label>عدد صفحات الكتاب<input id="pages" type="number" min="1" value="100"></label>
+<div><label for="copies">عدد النسخ</label><span class="row" style="margin:0"><button type="button" id="plus" aria-label="زود نسخة">+</button><input id="copies" type="number" min="1" value="1"><button type="button" id="minus" aria-label="قلل نسخة">−</button></span></div>
+<label>الطباعة<select id="layout">
+<option value="2">وش وضهر A4</option><option value="1">وش واحد A4</option><option value="4">كتيّب A5 (4 صفحات في الورقة)</option></select></label>
+<label>سعر ورقة A4 (جنيه)<input id="paper" type="number" min="0" step="0.01" value="0.5"></label>
+<label>تكلفة حبر الصفحة A4<input id="ink" type="number" min="0" step="0.01" value="0.25"></label>
+<label>تقفيل النسخة<input id="bind" type="number" min="0" step="0.5" value="10"></label>
+<label>نسبة المكسب %<input id="profit" type="password" inputmode="decimal" value="30"></label>
+</div>
+<button type="button" id="eye" aria-pressed="false">👁 أظهر المكسب وسعر البيع</button>
+<button class="main" id="add">ضيف الكتاب للطلب</button>
+<div id="cart"></div>
+<div class="result" aria-live="polite">إجمالي الطلب (<span id="count"></span>)<b id="price"></b><span id="detail"></span></div>
+<label>المدفوع (جنيه)<input id="paid" type="number" min="0" value="0"></label>
+<p id="left"></p>
+<button class="main" id="save">احفظ الطلب</button>
+<p id="msg" role="status"></p>
+<h2>الطلبات</h2>
+<p id="totals"></p>
+<div id="list"></div>
+<h2>المطلوب طباعته (مجمّع بالكتاب)</h2>
+<div id="books"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const keep=['layout','paper','ink','bind','profit'];
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+let orders=load('orders',[]),cur;
+const saved=load('settings',{});keep.forEach(k=>{if(saved[k]!==undefined)$(k).value=saved[k]});
+const n=id=>Math.max(0,parseFloat($(id).value)||0);
+const money=x=>x.toFixed(2)+' جنيه';
+let cart=[],show=false;
+const hide=x=>show?money(x):'••••';
+function calc(){
+ const pages=Math.ceil(n('pages')),copies=Math.ceil(n('copies')),per=+$('layout').value;
+ const sheets=Math.ceil(pages/per),sides=per===1?sheets:sheets*2;
+ const cost=(sheets*n('paper')+sides*n('ink')+n('bind'))*copies;
+ cur={book:$('book').value||'كتاب',pages,copies,sheets:sheets*copies,cost,price:Math.ceil(cost*(1+n('profit')/100))};
+ store('settings',Object.fromEntries(keep.map(k=>[k,$(k).value])));
+ totals();
+}
+const sum=(a,k)=>a.reduce((t,x)=>t+x[k],0);
+function totals(){
+ // قبل إضافة أي كتاب بنحسب الكتاب اللي في الخانات
+ const items=cart.length?cart:[cur],price=sum(items,'price'),cost=sum(items,'cost');
+ $('count').textContent=`${items.length} كتاب، ${sum(items,'copies')} نسخة`;
+ $('price').textContent=hide(price);
+ $('detail').textContent=`الورق: ${sum(items,'sheets')} ورقة، التكلفة: ${hide(cost)}، المكسب: ${hide(price-cost)}`;
+ const rest=price-n('paid');
+ $('left').textContent=!show&&!n('paid')?'الباقي: ••••':rest>0?'الباقي: '+money(rest):'خالص'+(rest<0?'، ليه باقي '+money(-rest):'');
+}
+function drawCart(){
+ const c=$('cart');c.textContent='';
+ cart.forEach((x,i)=>{
+  const r=el('div');r.className='row';
+  const b=el('button','شيل');b.style.width='auto';
+  b.onclick=()=>{cart.splice(i,1);drawCart();totals()};
+  r.append(el('span',`${x.book}: ${x.copies} نسخة`),b);c.append(r);
+ });
+}
+const states=['لسه','بيتطبع','جاهز','اتسلم'];
+function el(tag,text){const e=document.createElement(tag);if(text)e.textContent=text;return e}
+function drawBooks(){
+ const box=$('books');box.textContent='';
+ const all=new Map();
+ orders.filter(o=>o.state===states[0]||o.state===states[1]).forEach(o=>{
+  const items=o.items||o.book.split('، ').map(t=>{const m=t.match(/^(.*) ×(\d+)$/);return m?{book:m[1],copies:+m[2]}:{book:t,copies:o.copies}});
+  items.forEach(x=>{
+   const k=x.book.trim();
+   const b=all.get(k)||{copies:0,who:[]};
+   b.copies+=x.copies;b.who.push(`${o.name} (${x.copies})`);all.set(k,b);
+  });
+ });
+ if(!all.size)box.textContent='مفيش كتب مستنية طباعة.';
+ [...all].sort((a,b)=>b[1].copies-a[1].copies).forEach(([k,b])=>{
+  const d=el('div');d.className='order';
+  d.append(el('strong',`${k}: اطبع ${b.copies} نسخة`),el('div',(b.who.length>1?`متكرر في ${b.who.length} طلبات: `:'لـ ')+b.who.join('، ')));
+  box.append(d);
+ });
+}
+function draw(){
+ drawBooks();
+ const list=$('list');list.textContent='';
+ if(!orders.length)list.textContent='مفيش طلبات لسه. احسب كتاب واضغط «احفظ الطلب».';
+ const rest=o=>Math.max(0,o.price-(o.paid||0));
+ $('totals').textContent='فلوس لسه مدفعتش: '+money(orders.reduce((t,o)=>t+rest(o),0));
+ const key=o=>o.name.trim();
+ const names=[...new Set(orders.map(key))];
+ let last;
+ names.flatMap(x=>orders.filter(o=>key(o)===x)).forEach(o=>{
+  const i=orders.indexOf(o);
+  if(key(o)!==last){
+   last=key(o);
+   const mine=orders.filter(x=>key(x)===last);
+   list.append(el('h2',`${last}: ${mine.length} طلب، الباقي عليه ${money(mine.reduce((t,x)=>t+rest(x),0))}`));
+  }
+  const d=el('div');d.className='order';
+  const status=!rest(o)?'دفع كله':o.paid?'دفع جزء':'مدفعش';
+  d.append(el('strong',o.book),el('div','وقت الحجز: '+(o.at?new Date(o.at).toLocaleString('ar-EG',{weekday:'long',year:'numeric',month:'long',day:'numeric',hour:'numeric',minute:'2-digit'}):'مش متسجل')),el('div',`${o.copies} نسخة، ${status}`),el('div',`الإجمالي: ${money(o.price)}، اندفع: ${money(o.paid||0)}، الباقي: ${money(rest(o))}`));
+  if(rest(o)){
+   const p=el('div');p.className='row';
+   const v=el('input');v.type='number';v.min=0;v.placeholder='دفعة جديدة';v.setAttribute('aria-label','دفعة جديدة');
+   const a=el('button','سجل الدفعة');
+   a.onclick=()=>{const x=parseFloat(v.value);if(x>0){o.paid=(o.paid||0)+x;store('orders',orders);draw()}};
+   p.append(v,a);d.append(p);
+  }
+  const r=el('div');r.className='row';
+  const s=el('select');states.forEach(t=>s.append(el('option',t)));s.value=o.state;
+  s.setAttribute('aria-label','حالة الطلب');
+  s.onchange=()=>{o.state=s.value;store('orders',orders);draw()};
+  const b=el('button','امسح');
+  b.onclick=()=>{if(b.textContent==='امسح'){b.textContent='اضغط تاني للتأكيد';return}orders.splice(i,1);store('orders',orders);draw()};
+  r.append(s,b);d.append(r);list.append(d);
+ });
+}
+document.querySelectorAll('input,select').forEach(e=>e.addEventListener('input',calc));
+const step=d=>{$('copies').value=Math.max(1,Math.ceil(n('copies'))+d);calc()};
+$('plus').onclick=e=>{e.preventDefault();step(1)};
+$('minus').onclick=e=>{e.preventDefault();step(-1)};
+$('eye').onclick=()=>{show=!show;$('profit').type=show?'number':'password';$('eye').setAttribute('aria-pressed',show);$('eye').textContent=show?'🙈 اخفي المكسب وسعر البيع':'👁 أظهر المكسب وسعر البيع';totals()};
+$('add').onclick=()=>{
+ if(!cur.pages||!cur.copies){$('msg').textContent='اكتب عدد الصفحات والنسخ الأول.';return}
+ cart.push(cur);$('book').value='';$('copies').value=1;drawCart();calc();$('msg').textContent='الكتاب اتضاف للطلب.';
+};
+$('save').onclick=()=>{
+ const items=cart.length?cart:[cur];
+ if(!items[0].pages||!items[0].copies){$('msg').textContent='اكتب عدد الصفحات والنسخ الأول.';return}
+ orders.unshift({name:$('name').value||'زبون',book:items.map(x=>`${x.book} ×${x.copies}`).join('، '),copies:sum(items,'copies'),price:sum(items,'price'),paid:n('paid'),state:states[0],at:Date.now(),items:items.map(x=>({book:x.book.trim(),copies:x.copies}))});
+ $('msg').textContent=store('orders',orders)?'الطلب اتحفظ.':'الطلب ظاهر بس المتصفح مش راضي يحفظه.';
+ cart=[];$('paid').value=0;drawCart();draw();calc();
+};
+calc();draw();
+</script>
+</body>
+</html>
